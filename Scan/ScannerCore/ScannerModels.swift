@@ -166,6 +166,9 @@ nonisolated struct ExportSettings: Hashable, Sendable, Codable {
     static let defaultDateFormat = "yyyy-MM-dd"
     static let defaultTimeFormat = "HH-mm-ss"
     var filenameStyle: FilenameStyle = .asWritten
+    /// Exported PDFs need the profile's password (kept in the keychain by
+    /// `PDFPasswordStore`) to open.
+    var protectsPDFWithPassword = false
 }
 
 /// How the rendered file name is spelled.
@@ -195,6 +198,7 @@ nonisolated extension ExportSettings {
         dateFormat = try container.decodeIfPresent(String.self, forKey: .dateFormat) ?? dateFormat
         timeFormat = try container.decodeIfPresent(String.self, forKey: .timeFormat) ?? timeFormat
         filenameStyle = try container.decodeIfPresent(FilenameStyle.self, forKey: .filenameStyle) ?? filenameStyle
+        protectsPDFWithPassword = try container.decodeIfPresent(Bool.self, forKey: .protectsPDFWithPassword) ?? protectsPDFWithPassword
     }
 }
 

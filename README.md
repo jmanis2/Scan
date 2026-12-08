@@ -128,6 +128,14 @@ The S300 reports its physical button experimentally, but one-touch acquisition
 remains unavailable while its image protocol is still incomplete. Image Capture
 button delivery depends on macOS assigning Scan as the scanner's button target.
 
+## PDF password
+
+A profile can protect its PDFs with a password (**Protect PDF with a
+password** in the inspector). The password is kept in the login keychain,
+not in the profile, and is added as the last step of the export, after
+ocrmypdf, so the text layer and the suggested name are unaffected. Scan
+cannot recover a forgotten password.
+
 ## Reviewing pages
 
 The page grid behaves like the Finder's icon view. Click a page to select it
