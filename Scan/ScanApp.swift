@@ -91,12 +91,18 @@ struct ScanApp: App {
                 .disabled(workspace.selectedPageID == nil || workspace.isScanning)
             }
 
-            // Scan has no document model, printing, import/export, or undo
-            // support. Its file actions live in the focused Scan menu above.
+            // Scan has no document model, import/export, or undo support.
+            // Its file actions live in the focused Scan menu above.
             CommandGroup(replacing: .newItem) { }
             CommandGroup(replacing: .saveItem) { }
             CommandGroup(replacing: .importExport) { }
-            CommandGroup(replacing: .printItem) { }
+            CommandGroup(replacing: .printItem) {
+                Button("Print Saved Files…") {
+                    workspace.printLastOutputs()
+                }
+                .keyboardShortcut("p", modifiers: [.command])
+                .disabled(workspace.lastOutputs.isEmpty)
+            }
             CommandGroup(replacing: .undoRedo) { }
             CommandGroup(replacing: .toolbar) { }
             CommandGroup(replacing: .help) {

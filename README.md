@@ -137,6 +137,10 @@ selection, Space opens the selected page in Quick Look, and a click on empty
 space clears the selection. The slider next to "Reveal in Finder" sets the
 thumbnail size.
 
+After saving, **Share** sends the saved files with Mail, Messages, AirDrop or
+any app that offers a share extension, and **Print** (File ▸ Print Saved
+Files…, ⌘P) prints them as one job.
+
 ## Automatic alignment
 
 ScanSnap Home straightens sheets and crops away their edges in software; the
