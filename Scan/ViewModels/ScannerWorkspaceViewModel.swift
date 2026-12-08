@@ -828,7 +828,7 @@ final class ScannerWorkspaceViewModel {
         do {
             // The next scan or Clear removes the page files; the export keeps its own links to them.
             snapshot = try ScanOutputWriter.snapshot(pages)
-            do { saved = try await outputWriter.write(pages: snapshot.pages, options: quick, destinationFolder: folder, ocrLanguage: ocrSettings.language, people: ocrSettings.people, date: date, naming: DocumentNaming()) }
+            do { saved = try await outputWriter.write(pages: snapshot.pages, options: quick, destinationFolder: folder, ocrLanguages: ocrSettings.languages, people: ocrSettings.people, date: date, naming: DocumentNaming()) }
             catch { try? FileManager.default.removeItem(at: snapshot.folder); throw error }
         } catch {
             isSavingPages = false
@@ -876,7 +876,7 @@ final class ScannerWorkspaceViewModel {
                 // A folder on the same volume, so the finished files move into place without a copy.
                 let staging = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
                 defer { try? FileManager.default.removeItem(at: staging) }
-                let finished = try await outputWriter.write(pages: exported, options: options, destinationFolder: staging, ocrLanguage: ocrSettings.language, people: ocrSettings.people, date: date)
+                let finished = try await outputWriter.write(pages: exported, options: options, destinationFolder: staging, ocrLanguages: ocrSettings.languages, people: ocrSettings.people, date: date)
                 guard finished.outputURLs.count == outputs.count else { throw ScannerError.outputFailed("The finished export has \(finished.outputURLs.count) files instead of \(outputs.count).") }
                 outputs = try outputWriter.replace(outputs, with: finished.outputURLs)
                 log("Finished \(outputs.map(\.lastPathComponent).joined(separator: ", ")).")
@@ -917,7 +917,8 @@ final class ScannerWorkspaceViewModel {
             log("ocrmypdf was not found in \(OCRmyPDFRunner.searchDirectories.joined(separator: ", ")); install it with \"brew install ocrmypdf\" or turn OCR off in Settings.")
             return
         }
-        let language = ocrSettings.language
+        let languages = ocrSettings.languages
+        let languageNames = languages.map(\.displayName).joined(separator: " + ")
         isRunningOCR = true
         defer { isRunningOCR = false }
         var usesAppleOCR = false
@@ -926,17 +927,17 @@ final class ScannerWorkspaceViewModel {
             if !usesAppleOCR, ocrSettings.engine == .appleLiveText { log("The ocrmypdf-appleocr plugin is not installed next to ocrmypdf; using Tesseract.") }
         }
         let onFile: @MainActor @Sendable (Int, Int, URL) -> Void = { [weak self] file, total, url in
-            self?.postScanActivity = .ocrmypdf(file: file, of: total, name: url.lastPathComponent, language: language.displayName, startedAt: startedAt)
+            self?.postScanActivity = .ocrmypdf(file: file, of: total, name: url.lastPathComponent, language: languageNames, startedAt: startedAt)
         }
-        log("Running ocrmypdf (\(usesAppleOCR ? "Apple Live Text" : "Tesseract"), \(language.tesseractCode)) on \(pdfs.count) PDF\(pdfs.count == 1 ? "" : "s")…")
+        log("Running ocrmypdf (\(usesAppleOCR ? "Apple Live Text" : "Tesseract"), \(languages.map(\.tesseractCode).joined(separator: "+"))) on \(pdfs.count) PDF\(pdfs.count == 1 ? "" : "s")…")
         do {
             let processed: [URL]
             do {
-                processed = try await runner.process(pdfs, language: language, usesAppleOCR: usesAppleOCR, onFile: onFile)
+                processed = try await runner.process(pdfs, languages: languages, usesAppleOCR: usesAppleOCR, onFile: onFile)
             } catch is OCRmyPDFRunner.LiveTextTimeout {
                 // macOS may still be preparing its recognition models; the PDFs are untouched.
                 log("Apple Live Text did not respond, as happens while macOS prepares its text recognition models; using Tesseract instead.")
-                processed = try await runner.process(pdfs, language: language, usesAppleOCR: false, onFile: onFile)
+                processed = try await runner.process(pdfs, languages: languages, usesAppleOCR: false, onFile: onFile)
             }
             log("OCR finished for \(processed.map(\.lastPathComponent).joined(separator: ", ")).")
         } catch {

@@ -38,9 +38,9 @@ final class ScanOutputWriter {
     }
 
     /// `people` is the list `{person}` is chosen from, one person per line.
-    func write(frames: [PageFrame], options: ScanOptions, destinationFolder: URL, ocrLanguage: OCRLanguage = .german, people: String = "") async throws -> ScanJobResult {
+    func write(frames: [PageFrame], options: ScanOptions, destinationFolder: URL, ocrLanguages: [OCRLanguage] = [.german], people: String = "") async throws -> ScanJobResult {
         let processed = try frames.compactMap { try ScanImageProcessor.process($0, settings: options.processing, outputDPI: options.export.outputDPI) }
-        return try await writeProcessed(processed, options: options, destinationFolder: destinationFolder, ocrLanguage: ocrLanguage, people: people)
+        return try await writeProcessed(processed, options: options, destinationFolder: destinationFolder, ocrLanguages: ocrLanguages, people: people)
     }
 
     /// File-backed pages are read one at a time, so large feeder batches do not
@@ -49,11 +49,11 @@ final class ScanOutputWriter {
     /// applied here and the export matches what the grid shows.
     /// A given `naming` skips reading the document for its name and reports no
     /// progress: the quick save before the export in the background uses it.
-    func write(pages: [StoredPage], options: ScanOptions, destinationFolder: URL, ocrLanguage: OCRLanguage = .german, people: String = "", date: Date = Date(), naming: DocumentNaming? = nil) async throws -> ScanJobResult {
+    func write(pages: [StoredPage], options: ScanOptions, destinationFolder: URL, ocrLanguages: [OCRLanguage] = [.german], people: String = "", date: Date = Date(), naming: DocumentNaming? = nil) async throws -> ScanJobResult {
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let onProgress = naming == nil ? self.onProgress : nil
         let documentName: DocumentNaming
-        if let naming { documentName = naming } else { documentName = await documentNaming(for: options.export.filenameTemplate, language: ocrLanguage, people: people, frames: pages.map { page in { try self.process(page, options: options) } }) }
+        if let naming { documentName = naming } else { documentName = await documentNaming(for: options.export.filenameTemplate, languages: ocrLanguages, people: people, frames: pages.map { page in { try self.process(page, options: options) } }) }
         if (options.export.outputFormat == .pdf || options.export.outputFormat == .searchablePDF) && options.export.exportMode == .combinedPDF {
             let url = uniqueURL(folder: destinationFolder, name: Self.renderName(options.export, date: date, naming: documentName, page: nil, side: nil), ext: "pdf")
             guard let consumer = CGDataConsumer(url: url as CFURL), let context = CGContext(consumer: consumer, mediaBox: nil, nil) else { throw ScannerError.outputFailed("Could not write PDF to \(url.path).") }
@@ -182,11 +182,11 @@ final class ScanOutputWriter {
         return image
     }
 
-    private func writeProcessed(_ frames: [PageFrame], options: ScanOptions, destinationFolder: URL, ocrLanguage: OCRLanguage, people: String) async throws -> ScanJobResult {
+    private func writeProcessed(_ frames: [PageFrame], options: ScanOptions, destinationFolder: URL, ocrLanguages: [OCRLanguage], people: String) async throws -> ScanJobResult {
         guard !frames.isEmpty else { throw ScannerError.outputFailed("No non-blank pages were received from the scanner.") }
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let date = Date()
-        let documentName = await documentNaming(for: options.export.filenameTemplate, language: ocrLanguage, people: people, frames: frames.map { frame in { frame } })
+        let documentName = await documentNaming(for: options.export.filenameTemplate, languages: ocrLanguages, people: people, frames: frames.map { frame in { frame } })
         if (options.export.outputFormat == .pdf || options.export.outputFormat == .searchablePDF) && options.export.exportMode == .combinedPDF {
             let url = uniqueURL(folder: destinationFolder, name: Self.renderName(options.export, date: date, naming: documentName, page: nil, side: nil), ext: "pdf")
             try await writePDF(frames: frames, to: url, searchable: options.export.outputFormat == .searchablePDF, options: options)
@@ -249,6 +249,9 @@ final class ScanOutputWriter {
         var request = RecognizeTextRequest()
         request.recognitionLevel = .accurate; request.usesLanguageCorrection = true
         request.recognitionLanguages = (languages.isEmpty ? ["en-US"] : languages).map { Locale.Language(identifier: $0) }
+        // With several candidates Vision picks the page's language itself, so a
+        // Dutch letter in an English and Dutch profile is not corrected as English.
+        request.automaticallyDetectsLanguage = languages.count > 1
         return try await request.perform(on: image).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             return RecognizedTextLine(text: candidate.string, normalizedBounds: observation.boundingBox.cgRect)
@@ -273,7 +276,7 @@ final class ScanOutputWriter {
     /// The document tokens for the whole batch, from the text Vision reads on
     /// the first pages. Only runs for the tokens the template asks for; any
     /// failure leaves them empty so the export itself is never held up.
-    private func documentNaming(for template: String, language: OCRLanguage, people: String, frames: [() throws -> PageFrame?]) async -> DocumentNaming {
+    private func documentNaming(for template: String, languages: [OCRLanguage], people: String, frames: [() throws -> PageFrame?]) async -> DocumentNaming {
         let wantsName = template.contains("{name}") && nameSuggester != nil
         let wantsAnalysis = Self.analysisTokens.contains(where: template.contains)
         guard wantsName || wantsAnalysis else { return DocumentNaming() }
@@ -281,7 +284,7 @@ final class ScanOutputWriter {
         let pagesToRead = min(frames.count, 3)
         for (index, frame) in frames.prefix(pagesToRead).enumerated() {
             onProgress?(.readingText(page: index + 1, of: pagesToRead))
-            guard let frame = try? frame(), let image = try? decode(frame), let lines = try? await recognizeText(in: image, languages: [language.visionCode]) else { continue }
+            guard let frame = try? frame(), let image = try? decode(frame), let lines = try? await recognizeText(in: image, languages: languages.map(\.visionCode)) else { continue }
             pageTexts.append(lines.map(\.text).joined(separator: "\n"))
             // {name} only needs the start; the document's date can be further down.
             if !wantsAnalysis, pageTexts.joined().count >= 400 { break }

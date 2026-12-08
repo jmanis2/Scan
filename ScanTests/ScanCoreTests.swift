@@ -77,10 +77,11 @@ final class ScanCoreTests: XCTestCase {
         XCTAssertEqual(profiles.first?.name, "Documents (best quality)")
         XCTAssertEqual(profiles.first?.options.acquisition.colorMode, .automatic)
         XCTAssertEqual(profiles.first?.options.export.outputFormat, .searchablePDF)
-        XCTAssertEqual(Set(profiles.first?.options.export.ocrLanguages ?? []), ["en-US", "de-DE", "fr-FR", "es-ES"], "the text of letters is not read as English only")
+        XCTAssertTrue(Set(profiles.first?.options.export.ocrLanguages ?? []).isSuperset(of: ["en-US", "de-DE", "fr-FR", "es-ES"]), "the text of letters is not read as English only")
         XCTAssertEqual(ScanProfile.documentLanguages(preferred: ["de-DE"]), ["de-DE", "en-US", "fr-FR", "es-ES"])
         XCTAssertEqual(ScanProfile.documentLanguages(preferred: ["fr"]).first, "fr-FR")
         XCTAssertEqual(ScanProfile.documentLanguages(preferred: ["ja-JP"]), ["en-US", "de-DE", "fr-FR", "es-ES"])
+        XCTAssertEqual(ScanProfile.documentLanguages(preferred: ["nl-NL"]), ["nl-NL", "en-US", "de-DE", "fr-FR", "es-ES"])
         XCTAssertEqual(profiles.count, 4)
     }
 

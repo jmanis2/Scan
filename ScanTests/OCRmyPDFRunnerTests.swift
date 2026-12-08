@@ -4,13 +4,26 @@ import XCTest
 final class OCRmyPDFRunnerTests: XCTestCase {
     func testAppleOCRArgumentsSelectLiveText() {
         let input = URL(fileURLWithPath: "/tmp/in.pdf"), output = URL(fileURLWithPath: "/tmp/out.pdf")
-        let tesseract = OCRmyPDFRunner.arguments(input: input, output: output, language: .german)
+        let tesseract = OCRmyPDFRunner.arguments(input: input, output: output, languages: [.german])
         XCTAssertFalse(tesseract.contains("--ocr-engine"))
         XCTAssertEqual(tesseract.suffix(2), ["/tmp/in.pdf", "/tmp/out.pdf"])
-        let apple = OCRmyPDFRunner.arguments(input: input, output: output, language: .german, usesAppleOCR: true)
+        let apple = OCRmyPDFRunner.arguments(input: input, output: output, languages: [.german], usesAppleOCR: true)
         XCTAssertEqual(apple.firstIndex(of: "--ocr-engine").map { apple[$0 + 1] }, "appleocr")
         XCTAssertEqual(apple.firstIndex(of: "--appleocr-recognition-mode").map { apple[$0 + 1] }, "livetext")
         XCTAssertEqual(apple.suffix(2), ["/tmp/in.pdf", "/tmp/out.pdf"], "input and output stay last")
+    }
+
+    func testSeveralLanguagesAreJoinedForTesseract() {
+        let input = URL(fileURLWithPath: "/tmp/in.pdf"), output = URL(fileURLWithPath: "/tmp/out.pdf")
+        let arguments = OCRmyPDFRunner.arguments(input: input, output: output, languages: OCRSettings(language: .dutch, secondLanguage: .english).languages)
+        XCTAssertEqual(arguments.firstIndex(of: "--language").map { arguments[$0 + 1] }, "nld+eng")
+        XCTAssertEqual(OCRSettings(language: .dutch, secondLanguage: .dutch).languages, [.dutch], "the same language is not passed twice")
+    }
+
+    func testOCRSettingsSavedBeforeTheSecondLanguageStillDecode() throws {
+        let old = #"{"language":"dutch","runOCRmyPDF":true,"engine":"Automatic","ocrmypdfPath":"","people":""}"#
+        let settings = try JSONDecoder().decode(OCRSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(settings.languages, [.dutch])
     }
 
     func testALiveTextTimeoutIsRecognizedSoTesseractCanTakeOver() {

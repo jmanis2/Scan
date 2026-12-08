@@ -339,8 +339,8 @@ struct ContentView: View {
                 if viewModel.selectedProfile.options.export.outputFormat == .searchablePDF {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("OCR languages")
-                        ForEach(["en-US", "de-DE", "fr-FR", "es-ES"], id: \.self) { language in
-                            Toggle(language, isOn: Binding(get: { viewModel.selectedProfile.options.export.ocrLanguages.contains(language) }, set: { enabled in var p = viewModel.selectedProfile; if enabled { if !p.options.export.ocrLanguages.contains(language) { p.options.export.ocrLanguages.append(language) } } else { p.options.export.ocrLanguages.removeAll { $0 == language } }; viewModel.updateProfile(p) }))
+                        ForEach(OCRLanguage.allCases.map(\.visionCode), id: \.self) { language in
+                            Toggle(OCRLanguage.allCases.first { $0.visionCode == language }?.displayName ?? language, isOn: Binding(get: { viewModel.selectedProfile.options.export.ocrLanguages.contains(language) }, set: { enabled in var p = viewModel.selectedProfile; if enabled { if !p.options.export.ocrLanguages.contains(language) { p.options.export.ocrLanguages.append(language) } } else { p.options.export.ocrLanguages.removeAll { $0 == language } }; viewModel.updateProfile(p) }))
                         }
                     }
                 }
