@@ -229,7 +229,10 @@ nonisolated struct ScanProfile: Identifiable, Hashable, Sendable, Codable {
     /// in English, and accents or umlauts read as English come out wrong.
     static func documentLanguages(preferred: [String] = Locale.preferredLanguages) -> [String] {
         let offered = ["en-US", "de-DE", "fr-FR", "es-ES"]
-        guard let mac = preferred.first.map({ String($0.prefix(2)) }), let first = offered.first(where: { $0.hasPrefix(mac) }) else { return offered }
+        // The Mac's own language comes first, also when it is one of the
+        // other OCR languages (Dutch, Italian, Polish, Portuguese).
+        let known = offered + OCRLanguage.allCases.map(\.visionCode).filter { !offered.contains($0) }
+        guard let mac = preferred.first.map({ String($0.prefix(2)) }), let first = known.first(where: { $0.hasPrefix(mac) }) else { return offered }
         return [first] + offered.filter { $0 != first }
     }
     static let defaults: [ScanProfile] = [

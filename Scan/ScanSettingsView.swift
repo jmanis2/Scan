@@ -37,6 +37,10 @@ struct ScanSettingsView: View {
                 Picker("Default OCR language", selection: $viewModel.ocrSettings.language) {
                     ForEach(OCRLanguage.allCases) { Text($0.displayName).tag($0) }
                 }
+                Picker("Second OCR language", selection: $viewModel.ocrSettings.secondLanguage) {
+                    Text("None").tag(OCRLanguage?.none)
+                    ForEach(OCRLanguage.allCases.filter { $0 != viewModel.ocrSettings.language }) { Text($0.displayName).tag(OCRLanguage?.some($0)) }
+                }
                 Toggle("Run OCR (ocrmypdf) after scanning", isOn: $viewModel.ocrSettings.runOCRmyPDF)
                 if viewModel.ocrSettings.runOCRmyPDF {
                     Picker("OCR engine", selection: $viewModel.ocrSettings.engine) {
@@ -139,7 +143,7 @@ extension ScanSettingsView {
         case .appleLiveText: "Apple Live Text (ocrmypdf-appleocr plugin), Tesseract if it is missing or does not respond"
         case .tesseract: "Tesseract"
         }
-        return "Every exported PDF is passed to \(runner.executableURL.path) with language \(viewModel.ocrSettings.language.tesseractCode), using \(engine). Pages of a Searchable PDF already carry Vision's text and are left as they are."
+        return "Every exported PDF is passed to \(runner.executableURL.path) with language \(viewModel.ocrSettings.languages.map(\.tesseractCode).joined(separator: "+")), using \(engine). Pages of a Searchable PDF already carry Vision's text and are left as they are."
     }
 }
 

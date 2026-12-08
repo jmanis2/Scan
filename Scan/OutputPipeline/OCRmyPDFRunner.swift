@@ -49,6 +49,8 @@ nonisolated enum OCRmyPDFEngine: String, CaseIterable, Identifiable, Codable, Se
 nonisolated struct OCRSettings: Codable, Equatable, Sendable {
     /// Default OCR language; German unless the user picks another.
     var language: OCRLanguage = .german
+    /// Read together with `language`, e.g. Dutch and English letters in one batch.
+    var secondLanguage: OCRLanguage?
     /// Runs the `ocrmypdf` command-line tool on every exported PDF.
     var runOCRmyPDF = true
     var engine: OCRmyPDFEngine = .automatic
@@ -57,18 +59,25 @@ nonisolated struct OCRSettings: Codable, Equatable, Sendable {
     /// For `{person}`: one per line, `Shown name = text to find, other text`.
     var people = ""
 
-    init(language: OCRLanguage = .german, runOCRmyPDF: Bool = true, engine: OCRmyPDFEngine = .automatic, ocrmypdfPath: String = "", people: String = "") {
-        self.language = language; self.runOCRmyPDF = runOCRmyPDF; self.engine = engine; self.ocrmypdfPath = ocrmypdfPath; self.people = people
+    init(language: OCRLanguage = .german, secondLanguage: OCRLanguage? = nil, runOCRmyPDF: Bool = true, engine: OCRmyPDFEngine = .automatic, ocrmypdfPath: String = "", people: String = "") {
+        self.language = language; self.secondLanguage = secondLanguage; self.runOCRmyPDF = runOCRmyPDF; self.engine = engine; self.ocrmypdfPath = ocrmypdfPath; self.people = people
     }
 
     // Settings saved before a field existed must keep decoding.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         language = try container.decodeIfPresent(OCRLanguage.self, forKey: .language) ?? .german
+        secondLanguage = try container.decodeIfPresent(OCRLanguage.self, forKey: .secondLanguage)
         runOCRmyPDF = try container.decodeIfPresent(Bool.self, forKey: .runOCRmyPDF) ?? true
         engine = try container.decodeIfPresent(OCRmyPDFEngine.self, forKey: .engine) ?? .automatic
         ocrmypdfPath = try container.decodeIfPresent(String.self, forKey: .ocrmypdfPath) ?? ""
         people = try container.decodeIfPresent(String.self, forKey: .people) ?? ""
+    }
+
+    /// The default language first, then the second one when it differs.
+    var languages: [OCRLanguage] {
+        guard let secondLanguage, secondLanguage != language else { return [language] }
+        return [language, secondLanguage]
     }
 }
 
@@ -121,8 +130,11 @@ nonisolated struct OCRmyPDFRunner: Sendable {
     /// of failing on them.
     /// `usesAppleOCR` recognizes with Apple Live Text through the
     /// ocrmypdf-appleocr plugin instead of Tesseract.
-    static func arguments(input: URL, output: URL, language: OCRLanguage, usesAppleOCR: Bool = false) -> [String] {
-        var arguments = ["--language", language.tesseractCode, "--skip-text", "--output-type", "pdf"]
+    /// Several languages are joined with `+` (e.g. `nld+eng`), as ocrmypdf
+    /// and Tesseract expect.
+    static func arguments(input: URL, output: URL, languages: [OCRLanguage], usesAppleOCR: Bool = false) -> [String] {
+        let codes = (languages.isEmpty ? [OCRLanguage.english] : languages).map(\.tesseractCode).joined(separator: "+")
+        var arguments = ["--language", codes, "--skip-text", "--output-type", "pdf"]
         if usesAppleOCR { arguments += ["--ocr-engine", "appleocr", "--appleocr-recognition-mode", "livetext"] }
         return arguments + [input.path, output.path]
     }
@@ -159,14 +171,14 @@ nonisolated struct OCRmyPDFRunner: Sendable {
     /// other files are ignored. `onFile` is told which PDF (1-based, of the
     /// PDFs in `urls`) is about to be processed.
     @discardableResult
-    func process(_ urls: [URL], language: OCRLanguage, usesAppleOCR: Bool = false, onFile: (@MainActor @Sendable (Int, Int, URL) -> Void)? = nil) async throws -> [URL] {
+    func process(_ urls: [URL], languages: [OCRLanguage], usesAppleOCR: Bool = false, onFile: (@MainActor @Sendable (Int, Int, URL) -> Void)? = nil) async throws -> [URL] {
         var processed: [URL] = []
         let pdfs = urls.filter { $0.pathExtension.lowercased() == "pdf" }
         for (index, url) in pdfs.enumerated() {
             await onFile?(index + 1, pdfs.count, url)
             let output = url.deletingLastPathComponent().appendingPathComponent(".\(url.deletingPathExtension().lastPathComponent)-ocr-\(UUID().uuidString).pdf")
             defer { try? FileManager.default.removeItem(at: output) }
-            let result = try await run(arguments: Self.arguments(input: url, output: output, language: language, usesAppleOCR: usesAppleOCR))
+            let result = try await run(arguments: Self.arguments(input: url, output: output, languages: languages, usesAppleOCR: usesAppleOCR))
             guard result.status == 0, FileManager.default.fileExists(atPath: output.path) else {
                 throw Self.failure(errorOutput: result.errorOutput, status: result.status, fileName: url.lastPathComponent)
             }

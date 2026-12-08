@@ -33,8 +33,9 @@ stays selected, and a deleted Documents profile is not added again.
 
 **OCR with ocrmypdf.** Settings ▸ Language and the inspector's
 **Language / OCR** section choose the OCR language (German, English, French,
-Spanish, Italian, Dutch, Polish or Portuguese) and switch on **Run OCR
-(ocrmypdf) after scanning**. Every exported PDF is then passed to the
+Spanish, Italian, Dutch, Polish or Portuguese), optionally a second language
+read together with it (for example Dutch and English, passed as `nld+eng`),
+and switch on **Run OCR (ocrmypdf) after scanning**. Every exported PDF is then passed to the
 [`ocrmypdf`](https://ocrmypdf.readthedocs.io) command-line tool
 (`brew install ocrmypdf`), which adds a text layer. The result is
 written next to the PDF and swapped in only when ocrmypdf succeeds, so a
