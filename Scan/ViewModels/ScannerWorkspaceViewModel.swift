@@ -817,7 +817,7 @@ final class ScannerWorkspaceViewModel {
         let scannerID = lastScanScannerID ?? selectedIdentity?.id ?? "unknown"
         let date = Date()
         // Only these two need the document's text, which takes a while.
-        let template = options.export.filenameTemplate
+        let template = options.export.tokenTemplates
         let readsText = options.export.outputFormat == .searchablePDF || template.contains("{name}") || ScanOutputWriter.analysisTokens.contains(where: template.contains)
         var quick = options
         if quick.export.outputFormat == .searchablePDF { quick.export.outputFormat = .pdf }
@@ -862,6 +862,7 @@ final class ScannerWorkspaceViewModel {
     private func finishExport(_ saved: ScanJobResult, pages exported: [StoredPage], options: ScanOptions, readsText: Bool, date: Date, session: Int, scannerID: String) async -> ScanJobResult {
         let startedAt = Date()
         var outputs = saved.outputURLs
+        var naming = saved.naming ?? DocumentNaming()
         pageProgress = [:]
         outputWriter.onProgress = { [weak self] progress in
             self?.postScanActivity = .step(progress, startedAt: startedAt)
@@ -879,6 +880,7 @@ final class ScannerWorkspaceViewModel {
                 let finished = try await outputWriter.write(pages: exported, options: options, destinationFolder: staging, ocrLanguage: ocrSettings.language, people: ocrSettings.people, date: date)
                 guard finished.outputURLs.count == outputs.count else { throw ScannerError.outputFailed("The finished export has \(finished.outputURLs.count) files instead of \(outputs.count).") }
                 outputs = try outputWriter.replace(outputs, with: finished.outputURLs)
+                naming = finished.naming ?? naming
                 log("Finished \(outputs.map(\.lastPathComponent).joined(separator: ", ")).")
             } catch {
                 for page in exported { pageProgress[page.id] = nil }
@@ -889,12 +891,47 @@ final class ScannerWorkspaceViewModel {
         for (id, progress) in pageProgress where progress == .readingText { pageProgress[id] = .textRecognized }
         if session == pageSession { lastOutputs = outputs }
         await runOCRmyPDFIfEnabled(on: outputs, startedAt: startedAt)
+        outputs = fileAndTag(outputs, export: options.export, date: date, naming: naming)
+        if session == pageSession { lastOutputs = outputs }
         openInChosenApp(outputs)
         for page in exported { pageProgress[page.id] = .fileFinished }
         let bytes = outputs.reduce(Int64(0)) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0) }
         if session == pageSession { lastOutputByteCount = bytes }
         statisticsStore.append(ScanRecord(date: Date(), scannerID: scannerID, kind: .export, pages: saved.pagesScanned, files: outputs.count, bytes: bytes))
         return ScanJobResult(outputURLs: outputs, pagesScanned: saved.pagesScanned, outputByteCount: bytes)
+    }
+
+    /// Moves the finished files into the profile's subfolders and adds its
+    /// Finder tags, once the document's name and fields are known. A file
+    /// that cannot be moved stays where it was saved.
+    private func fileAndTag(_ outputs: [URL], export: ExportSettings, date: Date, naming: DocumentNaming) -> [URL] {
+        let levels = ScanOutputWriter.renderSubfolder(export, date: date, naming: naming)
+        let tags = ScanOutputWriter.renderTags(export, date: date, naming: naming)
+        guard !outputs.isEmpty, !levels.isEmpty || !tags.isEmpty else { return outputs }
+        var filed: [URL] = []
+        for url in outputs {
+            var target = url
+            if !levels.isEmpty {
+                let folder = levels.reduce(url.deletingLastPathComponent()) { $0.appendingPathComponent($1, isDirectory: true) }
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let name = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+                    var candidate = folder.appendingPathComponent(url.lastPathComponent); var counter = 2
+                    while FileManager.default.fileExists(atPath: candidate.path) { candidate = folder.appendingPathComponent("\(name)-\(counter).\(ext)"); counter += 1 }
+                    try FileManager.default.moveItem(at: url, to: candidate)
+                    target = candidate
+                } catch {
+                    log("Could not file \(url.lastPathComponent) into \(levels.joined(separator: "/")): \(error.localizedDescription)")
+                }
+            }
+            if !tags.isEmpty {
+                var values = URLResourceValues(); values.tagNames = tags
+                do { try target.setResourceValues(values) } catch { log("Could not tag \(target.lastPathComponent): \(error.localizedDescription)") }
+            }
+            filed.append(target)
+        }
+        log("Filed \(filed.count) file\(filed.count == 1 ? "" : "s")\(levels.isEmpty ? "" : " in \(levels.joined(separator: "/"))")\(tags.isEmpty ? "" : ", tagged \(tags.joined(separator: ", "))").")
+        return filed
     }
 
     /// Runs ocrmypdf on the exported PDFs when Settings ▸ Language enables it.
