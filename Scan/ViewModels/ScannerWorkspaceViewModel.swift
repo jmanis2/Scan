@@ -814,7 +814,7 @@ final class ScannerWorkspaceViewModel {
     func saveExport(destinationOverride: URL? = nil) async -> Task<ScanJobResult, Never>? {
         await waitForProcessing()
         guard !pages.isEmpty else { status = .error(rawPages.isEmpty ? "There are no pages to export." : "Every page was found blank; turn off blank-page removal to export them."); return nil }
-        let session = pageSession, options = selectedProfile.options, folder = destinationOverride ?? destinationFolder
+        let session = pageSession, options = selectedProfile.options, profileID = selectedProfile.id, folder = destinationOverride ?? destinationFolder
         let scannerID = lastScanScannerID ?? selectedIdentity?.id ?? "unknown"
         let date = Date()
         // Only these two need the document's text, which takes a while.
@@ -844,7 +844,7 @@ final class ScannerWorkspaceViewModel {
         let task = Task {
             await previous?.value
             defer { try? FileManager.default.removeItem(at: snapshot.folder); if let index = exportSessions.firstIndex(of: session) { exportSessions.remove(at: index) } }
-            return await finishExport(saved, pages: snapshot.pages, options: options, readsText: readsText, date: date, session: session, scannerID: scannerID)
+            return await finishExport(saved, pages: snapshot.pages, options: options, profileID: profileID, readsText: readsText, date: date, session: session, scannerID: scannerID)
         }
         exportQueue = Task { _ = await task.value }
         latestExport = (session, task)
@@ -860,7 +860,7 @@ final class ScannerWorkspaceViewModel {
     /// place of the saved ones, then runs ocrmypdf and opens the files. The
     /// saved files stay as they are when a step fails. Only the export of
     /// the pages still on screen updates the window.
-    private func finishExport(_ saved: ScanJobResult, pages exported: [StoredPage], options: ScanOptions, readsText: Bool, date: Date, session: Int, scannerID: String) async -> ScanJobResult {
+    private func finishExport(_ saved: ScanJobResult, pages exported: [StoredPage], options: ScanOptions, profileID: UUID, readsText: Bool, date: Date, session: Int, scannerID: String) async -> ScanJobResult {
         let startedAt = Date()
         var outputs = saved.outputURLs
         pageProgress = [:]
@@ -890,12 +890,30 @@ final class ScannerWorkspaceViewModel {
         for (id, progress) in pageProgress where progress == .readingText { pageProgress[id] = .textRecognized }
         if session == pageSession { lastOutputs = outputs }
         await runOCRmyPDFIfEnabled(on: outputs, startedAt: startedAt)
+        protectPDFsIfEnabled(outputs, options: options, profileID: profileID)
         openInChosenApp(outputs)
         for page in exported { pageProgress[page.id] = .fileFinished }
         let bytes = outputs.reduce(Int64(0)) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0) }
         if session == pageSession { lastOutputByteCount = bytes }
         statisticsStore.append(ScanRecord(date: Date(), scannerID: scannerID, kind: .export, pages: saved.pagesScanned, files: outputs.count, bytes: bytes))
         return ScanJobResult(outputURLs: outputs, pagesScanned: saved.pagesScanned, outputByteCount: bytes)
+    }
+
+    /// Adds the profile's password to the exported PDFs, after ocrmypdf.
+    /// Without a saved password the files stay unprotected and the user is told.
+    private func protectPDFsIfEnabled(_ outputs: [URL], options: ScanOptions, profileID: UUID) {
+        let pdfs = outputs.filter { $0.pathExtension.lowercased() == "pdf" }
+        guard options.export.protectsPDFWithPassword, !pdfs.isEmpty else { return }
+        guard let password = PDFPasswordStore().password(for: profileID), !password.isEmpty else {
+            status = .error("No PDF password is set for this profile; the files were saved without one.")
+            log("PDF password protection is on, but the profile has no password; saved without one.")
+            return
+        }
+        for url in pdfs {
+            do { try PDFProtection.encrypt(url, password: password) }
+            catch { status = .error(error.localizedDescription); log("Could not add the password: \(error.localizedDescription)") }
+        }
+        log("Added the password to \(pdfs.count) PDF\(pdfs.count == 1 ? "" : "s").")
     }
 
     /// Runs ocrmypdf on the exported PDFs when Settings ▸ Language enables it.

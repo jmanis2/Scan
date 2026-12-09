@@ -350,6 +350,12 @@ struct ContentView: View {
                         }
                     }
                 }
+                if viewModel.selectedProfile.options.export.outputFormat == .pdf || viewModel.selectedProfile.options.export.outputFormat == .searchablePDF {
+                    Toggle("Protect PDF with a password", isOn: profile(\.options.export.protectsPDFWithPassword))
+                    if viewModel.selectedProfile.options.export.protectsPDFWithPassword {
+                        PDFPasswordField(profileID: viewModel.selectedProfile.id)
+                    }
+                }
                 Toggle("Automatically save after scanning", isOn: profile(\.options.export.automaticallySaveAfterScanning))
             }
             FilenameBuilderSection(export: profile(\.options.export))
@@ -537,5 +543,22 @@ struct ActivityStatus: View {
         case .scanner: Image("ScannerSheetFed").resizable().scaledToFit()
         case let .system(name): Image(systemName: name)
         }
+    }
+}
+
+/// The profile's PDF password, read from and saved to the keychain.
+private struct PDFPasswordField: View {
+    let profileID: UUID
+    @State private var password = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SecureField("PDF password", text: $password)
+                .onSubmit { PDFPasswordStore().setPassword(password, for: profileID) }
+                .onChange(of: password) { _, newValue in PDFPasswordStore().setPassword(newValue, for: profileID) }
+            Text("Needed to open the saved PDFs. Kept in your keychain; Scan cannot recover a forgotten password.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id: profileID) { password = PDFPasswordStore().password(for: profileID) ?? "" }
     }
 }
