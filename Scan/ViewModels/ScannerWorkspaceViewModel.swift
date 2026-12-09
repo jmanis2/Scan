@@ -918,6 +918,8 @@ final class ScannerWorkspaceViewModel {
             catch { status = .error(error.localizedDescription); log("Could not add the password: \(error.localizedDescription)") }
         }
         log("Added the password to \(pdfs.count) PDF\(pdfs.count == 1 ? "" : "s").")
+    }
+
     /// Moves the finished files into the profile's subfolders and adds its
     /// Finder tags, once the document's name and fields are known. A file
     /// that cannot be moved stays where it was saved.
