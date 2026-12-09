@@ -42,12 +42,27 @@ struct FilenameBuilderSection: View {
             }
             DisclosureGroup("Template") {
                 TextField("Filename template", text: $export.filenameTemplate)
-                Text("Tokens: {date}, {time}, {name}, {docdate}, {sender}, {type}, {subject}, {person}, {page}, {side}").font(.caption).foregroundStyle(.secondary)
+                Text("Tokens: {date}, {time}, {year}, {name}, {docdate}, {sender}, {type}, {subject}, {person}, {page}, {side}").font(.caption).foregroundStyle(.secondary)
                 TextField("Date format", text: $export.dateFormat, prompt: Text(verbatim: ExportSettings.defaultDateFormat))
                 TextField("Time format", text: $export.timeFormat, prompt: Text(verbatim: ExportSettings.defaultTimeFormat))
                 Text("For {date}, {docdate} and {time}: yyyy = year, MM = month, dd = day, HH = hour, mm = minute, ss = second; for example dd.MM.yyyy. Empty uses the default.").font(.caption).foregroundStyle(.secondary)
             }
         }
+        Section("Filing") {
+            TextField("Subfolder", text: $export.subfolderTemplate, prompt: Text(verbatim: "{sender}/{year}"))
+            TextField("Finder tags", text: $export.finderTagsTemplate, prompt: Text(verbatim: "{type}, {person}"))
+            LabeledContent("Example") { Text(verbatim: filingExample).textSelection(.enabled) }
+            Text("Uses the same tokens as the file name. / separates folder levels inside the saving location, commas separate tags. A level whose tokens are all empty goes to \"\(ScanOutputWriter.unsortedFolderName)\"; an empty tag is left out.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var filingExample: String {
+        let levels = ScanOutputWriter.renderSubfolder(export, date: FilenameRecipe.exampleDate, naming: FilenameRecipe.exampleNaming)
+        let tags = ScanOutputWriter.renderTags(export, date: FilenameRecipe.exampleDate, naming: FilenameRecipe.exampleNaming)
+        var parts: [String] = []
+        if !levels.isEmpty { parts.append(levels.joined(separator: "/") + "/") }
+        if !tags.isEmpty { parts.append("Tags: " + tags.joined(separator: ", ")) }
+        return parts.isEmpty ? "Saved directly in the saving location, no tags" : parts.joined(separator: "  ")
     }
 
     private var datePart: Binding<FilenameRecipe.DatePart?> {

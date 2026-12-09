@@ -53,7 +53,7 @@ final class ScanOutputWriter {
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let onProgress = naming == nil ? self.onProgress : nil
         let documentName: DocumentNaming
-        if let naming { documentName = naming } else { documentName = await documentNaming(for: options.export.filenameTemplate, languages: ocrLanguages, people: people, frames: pages.map { page in { try self.process(page, options: options) } }) }
+        if let naming { documentName = naming } else { documentName = await documentNaming(for: options.export.tokenTemplates, languages: ocrLanguages, people: people, frames: pages.map { page in { try self.process(page, options: options) } }) }
         if (options.export.outputFormat == .pdf || options.export.outputFormat == .searchablePDF) && options.export.exportMode == .combinedPDF {
             let url = uniqueURL(folder: destinationFolder, name: Self.renderName(options.export, date: date, naming: documentName, page: nil, side: nil), ext: "pdf")
             guard let consumer = CGDataConsumer(url: url as CFURL), let context = CGContext(consumer: consumer, mediaBox: nil, nil) else { throw ScannerError.outputFailed("Could not write PDF to \(url.path).") }
@@ -72,7 +72,7 @@ final class ScanOutputWriter {
                 context.closePDF()
             } catch { context.closePDF(); try? FileManager.default.removeItem(at: url); throw error }
             guard count > 0 else { try? FileManager.default.removeItem(at: url); throw ScannerError.outputFailed("There are no pages to export.") }
-            return ScanJobResult(outputURLs: [url], pagesScanned: count, outputByteCount: fileSize(url))
+            return ScanJobResult(outputURLs: [url], pagesScanned: count, outputByteCount: fileSize(url), naming: documentName)
         }
         if options.export.outputFormat == .pdf || options.export.outputFormat == .searchablePDF, options.export.exportMode == .separateSheets {
             // Only one sheet's pages are in memory at a time.
@@ -89,7 +89,7 @@ final class ScanOutputWriter {
                 count += frames.count; bytes += fileSize(url); urls.append(url)
             }
             guard count > 0 else { throw ScannerError.outputFailed("No non-blank pages were received from the scanner.") }
-            return ScanJobResult(outputURLs: urls, pagesScanned: count, outputByteCount: bytes)
+            return ScanJobResult(outputURLs: urls, pagesScanned: count, outputByteCount: bytes, naming: documentName)
         }
 
         var urls: [URL] = []; var count = 0; var bytes: Int64 = 0
@@ -108,7 +108,7 @@ final class ScanOutputWriter {
             count += 1; bytes += fileSize(url); urls.append(url)
         }
         guard count > 0 else { throw ScannerError.outputFailed("No non-blank pages were received from the scanner.") }
-        return ScanJobResult(outputURLs: urls, pagesScanned: count, outputByteCount: bytes)
+        return ScanJobResult(outputURLs: urls, pagesScanned: count, outputByteCount: bytes, naming: documentName)
     }
 
     /// Hard links the page files into a private folder, so a new scan or
@@ -186,7 +186,7 @@ final class ScanOutputWriter {
         guard !frames.isEmpty else { throw ScannerError.outputFailed("No non-blank pages were received from the scanner.") }
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let date = Date()
-        let documentName = await documentNaming(for: options.export.filenameTemplate, languages: ocrLanguages, people: people, frames: frames.map { frame in { frame } })
+        let documentName = await documentNaming(for: options.export.tokenTemplates, languages: ocrLanguages, people: people, frames: frames.map { frame in { frame } })
         if (options.export.outputFormat == .pdf || options.export.outputFormat == .searchablePDF) && options.export.exportMode == .combinedPDF {
             let url = uniqueURL(folder: destinationFolder, name: Self.renderName(options.export, date: date, naming: documentName, page: nil, side: nil), ext: "pdf")
             try await writePDF(frames: frames, to: url, searchable: options.export.outputFormat == .searchablePDF, options: options)
@@ -309,7 +309,8 @@ final class ScanOutputWriter {
         let hyphens = export.filenameStyle == .lowercaseHyphens
         let words: (String) -> String = { hyphens ? lowercaseHyphenated($0) : $0 }
         var value = export.filenameTemplate
-        for (token, text) in [("{date}", day), ("{time}", time), ("{name}", words(naming.name ?? DocumentName.fallback)), ("{docdate}", documentDate), ("{sender}", words(metadata.sender)), ("{type}", words(metadata.type)), ("{subject}", words(metadata.subject)), ("{person}", words(metadata.person)), ("{page}", page.map { String(format: "%03d", $0) } ?? "batch"), ("{side}", side ?? "all")] {
+        let year = documentDay(metadata.date).map { text(for: $0, pattern: "yyyy", fallback: "yyyy") } ?? text(for: date, pattern: "yyyy", fallback: "yyyy")
+        for (token, text) in [("{year}", year), ("{date}", day), ("{time}", time), ("{name}", words(naming.name ?? DocumentName.fallback)), ("{docdate}", documentDate), ("{sender}", words(metadata.sender)), ("{type}", words(metadata.type)), ("{subject}", words(metadata.subject)), ("{person}", words(metadata.person)), ("{page}", page.map { String(format: "%03d", $0) } ?? "batch"), ("{side}", side ?? "all")] {
             value = value.replacingOccurrences(of: token, with: text)
         }
         // A token that stayed empty must not leave doubled separators behind.
@@ -317,6 +318,42 @@ final class ScanOutputWriter {
         var safe = value.components(separatedBy: CharacterSet(charactersIn: "/:\\?%*|\"<>\n\r")).joined(separator: "-").trimmingCharacters(in: CharacterSet(charactersIn: " -_.").union(.whitespacesAndNewlines))
         if hyphens { safe = spelledOut(safe).replacing(/\s+/, with: "-").replacing(/-{2,}/, with: "-") }
         return safe.isEmpty ? "Scan" : safe
+    }
+
+    /// Name of a folder level or a tag for which every token stayed empty.
+    static let unsortedFolderName = "Unsorted"
+
+    /// The subfolder path below the saving location, one rendered component
+    /// per `/`-separated level of `subfolderTemplate`; empty when none is set.
+    /// A level whose tokens are all empty becomes "Unsorted".
+    static func renderSubfolder(_ export: ExportSettings, date: Date, naming: DocumentNaming) -> [String] {
+        export.subfolderTemplate.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { level in
+            renderPart(level, export: export, date: date, naming: naming) ?? unsortedFolderName
+        }
+    }
+
+    /// The Finder tags from the comma-separated `finderTagsTemplate`, written
+    /// as the document says them; tags whose tokens are all empty are left out.
+    static func renderTags(_ export: ExportSettings, date: Date, naming: DocumentNaming) -> [String] {
+        var plain = export; plain.filenameStyle = .asWritten
+        var tags: [String] = []
+        for part in export.finderTagsTemplate.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !part.isEmpty {
+            if let tag = renderPart(part, export: plain, date: date, naming: naming), !tags.contains(tag) { tags.append(tag) }
+        }
+        return tags
+    }
+
+    /// One template part rendered like a file name, or nil when it held tokens
+    /// and every one of them stayed empty.
+    private static func renderPart(_ part: String, export: ExportSettings, date: Date, naming: DocumentNaming) -> String? {
+        var single = export; single.filenameTemplate = part
+        let rendered = renderName(single, date: date, naming: naming, page: nil, side: nil)
+        let hasTokens = part.contains("{")
+        var empty = single; empty.filenameTemplate = part.replacing(/\{[a-z]+\}/, with: "")
+        let literal = renderName(empty, date: date, naming: DocumentNaming(name: nil, metadata: nil), page: nil, side: nil)
+        // renderName falls back to "Scan" for an empty result and for a missing {name}.
+        if hasTokens, rendered == literal || rendered == DocumentName.fallback { return nil }
+        return rendered
     }
 
     /// `Rechnung Stadtwerke Müllgebühren` → `rechnung-stadtwerke-muellgebuehren`:

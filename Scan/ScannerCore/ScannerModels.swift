@@ -169,6 +169,14 @@ nonisolated struct ExportSettings: Hashable, Sendable, Codable {
     /// Exported PDFs need the profile's password (kept in the keychain by
     /// `PDFPasswordStore`) to open.
     var protectsPDFWithPassword = false
+    /// Subfolders of the saving location, with the filename tokens and `/`
+    /// between levels, e.g. `{sender}/{year}`; empty saves directly there.
+    var subfolderTemplate = ""
+    /// Finder tags, with the filename tokens and commas between tags, e.g.
+    /// `{type}, {person}`; empty adds none.
+    var finderTagsTemplate = ""
+    /// Every template whose tokens need the document's text read.
+    var tokenTemplates: String { [filenameTemplate, subfolderTemplate, finderTagsTemplate].joined(separator: " ") }
 }
 
 /// How the rendered file name is spelled.
@@ -199,6 +207,8 @@ nonisolated extension ExportSettings {
         timeFormat = try container.decodeIfPresent(String.self, forKey: .timeFormat) ?? timeFormat
         filenameStyle = try container.decodeIfPresent(FilenameStyle.self, forKey: .filenameStyle) ?? filenameStyle
         protectsPDFWithPassword = try container.decodeIfPresent(Bool.self, forKey: .protectsPDFWithPassword) ?? protectsPDFWithPassword
+        subfolderTemplate = try container.decodeIfPresent(String.self, forKey: .subfolderTemplate) ?? subfolderTemplate
+        finderTagsTemplate = try container.decodeIfPresent(String.self, forKey: .finderTagsTemplate) ?? finderTagsTemplate
     }
 }
 
@@ -287,7 +297,7 @@ nonisolated enum ScannerStatus: Equatable, Sendable {
     case disconnected, idle, scanning(progress: Double?, pagesScanned: Int), error(String)
     var displayText: String { switch self { case .disconnected: "No scanner connected"; case .idle: "Ready"; case let .scanning(progress, pages): if let progress { "Scanning \(pages) page\(pages == 1 ? "" : "s") - \(Int(progress * 100))%" } else { "Scanning \(pages) page\(pages == 1 ? "" : "s")" }; case let .error(message): message } }
 }
-nonisolated struct ScanJobResult: Sendable { let outputURLs: [URL]; let pagesScanned: Int; let outputByteCount: Int64 }
+nonisolated struct ScanJobResult: Sendable { let outputURLs: [URL]; let pagesScanned: Int; let outputByteCount: Int64; var naming: DocumentNaming? = nil }
 nonisolated enum ScannerError: LocalizedError, Equatable {
     case deviceNotFound, feederEmpty, unsupportedDevice(String), unsupportedOption(String), transportUnavailable(String), protocolNotImplemented(String), scanCancelled, outputFailed(String)
     var errorDescription: String? { switch self { case .deviceNotFound: "No compatible scanner was found."; case .feederEmpty: "The document feeder is empty."; case let .unsupportedDevice(message), let .unsupportedOption(message), let .transportUnavailable(message), let .protocolNotImplemented(message), let .outputFailed(message): message; case .scanCancelled: "The scan was cancelled." } }

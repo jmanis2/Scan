@@ -137,6 +137,17 @@ not in the profile, and is added as the last step of the export, after
 ocrmypdf, so the text layer and the suggested name are unaffected. Scan
 cannot recover a forgotten password.
 
+## Filing and Finder tags
+
+Each profile can file its saved documents into subfolders of the saving
+location and add Finder tags (the **Filing** section under File name). Both
+use the filename tokens: a subfolder template such as `{sender}/{year}` puts
+an invoice from Stadtwerke written in 2026 into `Stadtwerke/2026`, and a tag
+template such as `{type}, {person}` adds those words as Finder tags. A folder
+level whose tokens all stayed empty becomes `Unsorted`; empty tags are left
+out. `{year}` is the year of the document, or of the scan when no date was
+found. Filing happens after ocrmypdf, once the document's fields are known.
+
 ## Reviewing pages
 
 The page grid behaves like the Finder's icon view. Click a page to select it
