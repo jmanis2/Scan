@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import PDFKit
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -968,6 +969,24 @@ final class ScannerWorkspaceViewModel {
             do { _ = try await NSWorkspace.shared.open(outputs, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
             catch { log("Could not open the saved files in \(app.deletingPathExtension().lastPathComponent): \(error.localizedDescription)") }
         }
+    }
+
+    /// Prints the files of the last export as one job: PDF pages as they are,
+    /// images one per page. Uses the standard print panel.
+    func printLastOutputs() {
+        let document = PDFDocument()
+        for url in lastOutputs {
+            if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
+                for index in 0..<pdf.pageCount { if let page = pdf.page(at: index) { document.insert(page, at: document.pageCount) } }
+            } else if let image = NSImage(contentsOf: url), let page = PDFPage(image: image) {
+                document.insert(page, at: document.pageCount)
+            }
+        }
+        guard document.pageCount > 0 else { status = .error("The saved files could not be opened for printing."); return }
+        guard let operation = document.printOperation(for: NSPrintInfo.shared, scalingMode: .pageScaleToFit, autoRotate: true) else { status = .error("Printing is not available."); return }
+        operation.jobTitle = lastOutputs.first?.deletingPathExtension().lastPathComponent ?? "Scan"
+        operation.runModal(for: NSApp.keyWindow ?? NSApp.windows.first ?? NSWindow(), delegate: nil, didRun: nil, contextInfo: nil)
+        log("Printing \(document.pageCount) page\(document.pageCount == 1 ? "" : "s").")
     }
 
     func clearPages() async { resetPages(); scanInterruption = nil; lastOutputs = []; lastOutputByteCount = 0; await pageStore?.clear(); pageStore = nil; log("Cleared pages and output links.") }

@@ -79,6 +79,12 @@ struct ContentView: View {
             Button { viewModel.revealInFinder() } label: { Label("Reveal in Finder", systemImage: "folder") }
                 .disabled(viewModel.lastOutputs.isEmpty)
                 .help("Reveal in Finder")
+            ShareLink(items: viewModel.lastOutputs) { Label("Share", systemImage: "square.and.arrow.up") }
+                .disabled(viewModel.lastOutputs.isEmpty)
+                .help("Send the saved files with Mail, Messages, AirDrop or another app")
+            Button { viewModel.printLastOutputs() } label: { Label("Print", systemImage: "printer") }
+                .disabled(viewModel.lastOutputs.isEmpty)
+                .help("Print the saved files")
             Button { Task { await viewModel.saveExport() } } label: { Label("Save/Export", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
                 .disabled(viewModel.pages.isEmpty || viewModel.isScanning || viewModel.isSavingShownPages)
         }
