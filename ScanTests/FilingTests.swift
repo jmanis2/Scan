@@ -1,6 +1,7 @@
 import XCTest
 @testable import Scan
 
+@MainActor
 final class FilingTests: XCTestCase {
     private let date = FilenameRecipe.exampleDate
     private let naming = FilenameRecipe.exampleNaming
